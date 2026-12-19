@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Math Test Manager</title>
+<style>
+  :root{--blue:#1a5a96;--green:#1e7d32;--red:#b71c1c;--bg:#f4f7fa;--card:#fff;--ink:#14202b}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Verdana,Geneva,sans-serif;background:var(--bg);color:var(--ink);font-size:20px;line-height:1.45}
+  header{background:var(--blue);color:#fff;padding:18px;text-align:center}
+  header h1{margin:0;font-size:34px}
+  nav{display:flex;gap:10px;justify-content:center;padding:14px;flex-wrap:wrap}
+  main{max-width:980px;margin:0 auto;padding:0 16px 60px}
+  .card{background:var(--card);border:2px solid #cfdce8;border-radius:14px;padding:20px;margin:16px 0}
+  button{font-size:20px;padding:14px 22px;border-radius:10px;border:2px solid var(--blue);background:#fff;color:var(--blue);cursor:pointer;min-height:56px}
+  button.primary{background:var(--blue);color:#fff}
+  button.good{background:var(--green);border-color:var(--green);color:#fff}
+  button.danger{border-color:var(--red);color:var(--red)}
+  button.small{font-size:17px;padding:9px 14px;min-height:46px}
+  input,textarea,select{font-size:20px;padding:13px;border:2px solid #8aa5ba;border-radius:10px;width:100%;margin:6px 0 14px;background:#fff}
+  label{font-weight:bold;display:block;margin-top:10px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .row>*{flex:1}
+  .hidden{display:none!important}
+  .msg{padding:14px;border-radius:10px;margin:12px 0;font-weight:bold}
+  .msg.err{background:#fde8e8;color:var(--red)}
+  .msg.ok{background:#e4f4e6;color:var(--green)}
+  .preview{font-size:26px;background:#eef4fa;border-radius:10px;padding:12px;min-height:58px;margin:6px 0 14px}
+  .q{border-top:3px solid #cfdce8;padding:16px 0}
+  .choice{display:block;width:100%;text-align:left;margin:8px 0}
+  .choice.sel{background:var(--blue);color:#fff}
+  table{width:100%;border-collapse:collapse;font-size:17px}
+  th,td{border:1px solid #b9c9d8;padding:9px;text-align:left;vertical-align:top}
+  th{background:#e8eef4}
+  .big{font-size:26px}
+  .code{font-size:34px;font-weight:bold;letter-spacing:3px}
+  .warn{color:var(--red);font-weight:bold}
+  details{margin:12px 0} summary{font-weight:bold;cursor:pointer;padding:10px 0}
+  @media(max-width:640px){body{font-size:18px}header h1{font-size:27px}}
+</style>
+</head>
+<body>
+<header><h1>Math Test Manager</h1></header>
+<nav>
+  <button id="tabStudent" class="primary" onclick="showView('student')">Student</button>
+  <button id="tabTeacher" onclick="showView('teacher')">Teacher</button>
+</nav>
+<main>
+<div id="globalMsg"></div>
+<section id="viewStudent">
+  <div class="card" id="joinCard">
+    <h2>Take a test</h2>
+    <label for="joinCode">Class code (from your teacher)</label>
+    <input id="joinCode" autocomplete="off" style="text-transform:uppercase" placeholder="Example: K7P2QX">
+    <label for="stuName">Your name</label>
+    <input id="stuName" autocomplete="name">
+    <label for="stuEmail">School email</label>
+    <input id="stuEmail" type="email" autocomplete="email">
+    <button class="primary big" onclick="joinTest()">Start test</button>
+  </div>
+  <div class="card hidden" id="testCard">
+    <h2 id="testTitle"></h2>
+    <div id="studentQuestions"></div>
+    <button class="good big" onclick="submitAnswers()">Submit test</button>
+  </div>
+  <div class="card hidden" id="doneCard"></div>
+</section>
+<section id="viewTeacher" class="hidden">
+  <div class="card" id="pinCard">
+    <h2>Teacher sign-in</h2>
+    <div id="pinSetup" class="hidden">
+      <p>No teacher PIN is set yet. Create one now — students must not know it.</p>
+      <label for="newPin">New teacher PIN (at least 4 characters)</label>
+      <input id="newPin" type="password">
+      <button class="primary" onclick="createPin()">Set PIN</button>
+    </div>
+    <div id="pinLogin" class="hidden">
+      <label for="pinInput">Teacher PIN</label>
+      <input id="pinInput" type="password">
+      <button class="primary" onclick="loginTeacher()">Open teacher view</button>
+    </div>
+  </div>
+  <div id="teacherMain" class="hidden">
+    <div class="card">
+      <h2>Your tests</h2>
+      <div id="testList"></div>
+      <h3>Create a test</h3>
+      <label for="newTitle">Test title</label>
+      <input id="newTitle" placeholder="Example: Exponents Quiz">
+      <label><input type="checkbox" id="newShowScore" checked style="width:auto"> Students see score right away</label>
+      <label><input type="checkbox" id="newShowAnswers" style="width:auto"> Students see correct answers after submitting</label>
+      <button class="primary" onclick="createTest()">Create test</button>
+    </div>
+    <div class="card hidden" id="editCard">
+      <h2 id="editTitle"></h2>
+      <p>Class code for students: <span class="code" id="editCode"></span></p>
+      <label><input type="checkbox" id="editOpen" style="width:auto"> Test is open (students can join)</label>
+      <label><input type="checkbox" id="editShowScore" style="width:auto"> Students see score right away</label>
+      <label><input type="checkbox" id="editShowAnswers" style="width:auto"> Students see correct answers after submitting</label>
+      <div class="row">
+        <button class="primary" onclick="saveTestSettings()">Save settings</button>
+        <button class="danger" onclick="deleteCurrentTest()">Delete test</button>
+      </div>
+      <h3>Questions</h3>
+      <p>Use the <b>x² Exponent</b> and <b>x₂ Subscript</b> buttons, or type <b>^</b> for exponent (y^3) and <b>_</b> for subscript (a_1). The preview shows how it will look.</p>
+      <div id="questionEditor"></div>
+      <div class="row">
+        <button onclick="addQuestion('typed')">+ Typed-answer question</button>
+        <button onclick="addQuestion('mc')">+ Multiple-choice question</button>
+      </div>
+      <p><button class="good big" onclick="saveQuestions()">Save all questions</button></p>
+      <details>
+        <summary>Add many questions at once (paste, CSV, or PDF text)</summary>
+        <p>One question per line, parts separated by <b>|</b>:</p>
+        <p><code>typed | Simplify y^2 * y^3 | y^5 | y5 (optional extra accepted answers, separated by ;)</code></p>
+        <p><code>mc | What is 3^2? | 9 | 6 ; 9 ; 12 ; 32</code></p>
+        <label for="bulkText">Paste questions here</label>
+        <textarea id="bulkText" rows="7" placeholder="typed | Write 4,700,000 in scientific notation | 4.7x10^6"></textarea>
+        <div class="row"><button onclick="previewBulk()">Preview pasted questions</button></div>
+        <label for="csvFile">…or import a CSV file (same columns: type, prompt, correct, choices-or-alternatives)</label>
+        <input type="file" id="csvFile" accept=".csv,text/csv" onchange="importCsv(this)">
+        <p><b>PDF:</b> this page cannot read PDF files directly. Open the PDF, copy its text, paste it above, and fix each line into the format shown — or use the sample CSV and edit that instead.</p>
+        <div id="bulkPreview"></div>
+      </details>
+    </div>
+    <div class="card hidden" id="resultsCard">
+      <h2>Results</h2>
+      <p>Student identity is <b>unverified</b> (name/email typed by the student). Rows marked ⚠ share an email with another submission.</p>
+      <div id="resultsTable"></div>
+      <p><button class="primary" onclick="downloadCsv()">Download scores CSV</button></p>
+    </div>
+    <div class="card">
+      <h3>Settings</h3>
+      <label for="changePin">Change teacher PIN</label>
+      <input id="changePin" type="password" placeholder="New PIN">
+      <button onclick="changeTeacherPin()">Change PIN</button>
+      <hr>
+      <p>Connected backend: <span id="backendUrl"></span></p>
+      <button class="small" onclick="switchBackend()">Switch backend (teacher PIN required)</button>
+    </div>
+  </div>
+</section>
+</main>
+<script>
+'use strict';
+var pendingGas = '';
+var gasUrl = localStorage.getItem('mtmGasUrl') || '';
+(function initGas(){
+  var p = new URLSearchParams(location.search).get('gas');
+  if (p && /^https:\/\/script\.google(usercontent)?\.com\//.test(p)) {
+    if (!gasUrl) { gasUrl = p; localStorage.setItem('mtmGasUrl', p); }
+    else if (gasUrl !== p) { pendingGas = p; }
+  }
+})();
+function api(payload){
+  if (!gasUrl) return Promise.reject(new Error('Not connected. Open this page with the ?gas= link from the setup guide.'));
+  return fetch(gasUrl, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(payload)})
+    .then(function(r){ return r.json(); });
+}
+function switchBackend(){
+  var pin = prompt('Enter the current teacher PIN to switch backends:');
+  if (!pin) return;
+  api({action:'checkPin', pin:pin}).then(function(r){
+    if (!r.ok) { msg('Wrong PIN — backend not switched.', true); return; }
+    var url = prompt('Paste the new Apps Script /exec URL:', pendingGas || '');
+    if (!url) return;
+    if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { msg('That does not look like an Apps Script URL.', true); return; }
+    gasUrl = url; localStorage.setItem('mtmGasUrl', url);
+    msg('Backend switched. Reloading…'); setTimeout(function(){ location.reload(); }, 800);
+  }).catch(errMsg);
+}
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function msg(text, isErr){ $('globalMsg').innerHTML = '<div class="msg '+(isErr?'err':'ok')+'">'+esc(text)+'</div>'; window.scrollTo(0,0); }
+function errMsg(e){ msg(String(e && e.message || e), true); }
+function showView(v){
+  $('viewStudent').classList.toggle('hidden', v!=='student');
+  $('viewTeacher').classList.toggle('hidden', v!=='teacher');
+  $('tabStudent').classList.toggle('primary', v==='student');
+  $('tabTeacher').classList.toggle('primary', v==='teacher');
+  if (v==='teacher') refreshPinCard();
+}
+function fmt(s){
+  s = esc(s);
+  s = s.replace(/\^\(([^)]+)\)/g,'<sup>$1</sup>').replace(/\^([A-Za-z0-9+\-]+)/g,'<sup>$1</sup>');
+  s = s.replace(/_\(([^)]+)\)/g,'<sub>$1</sub>').replace(/_([A-Za-z0-9+\-]+)/g,'<sub>$1</sub>');
+  return s;
+}
+function mathButtons(inputId){
+  return '<div class="row" style="margin:4px 0 10px">'
+    + '<button type="button" class="small" onclick="insertMath(\''+inputId+'\',\'^\')">x² Exponent</button>'
+    + '<button type="button" class="small" onclick="insertMath(\''+inputId+'\',\'_\')">x₂ Subscript</button></div>'
+    + '<div class="preview" id="prev-'+inputId+'" aria-label="Preview"></div>';
+}
+function insertMath(id, ch){
+  var el = $(id); el.focus();
+  var start = el.selectionStart || el.value.length;
+  el.value = el.value.slice(0,start) + ch + el.value.slice(el.selectionEnd || start);
+  el.selectionStart = el.selectionEnd = start + 1;
+  updatePreview(id);
+}
+function updatePreview(id){
+  var p = $('prev-'+id); if (p) p.innerHTML = fmt($(id).value) || '<span style="color:#678">Preview appears here</span>';
+}
+var currentTest = null, studentAnswers = {};
+function joinTest(){
+  var code = $('joinCode').value.trim().toUpperCase();
+  if (!code || !$('stuName').value.trim() || $('stuEmail').value.indexOf('@')<0) {
+    msg('Enter the class code, your name, and your school email.', true); return;
+  }
+  api({action:'getTestForStudent', code:code}).then(function(r){
+    if (!r.ok) { msg(r.error, true); return; }
+    currentTest = {code:code, title:r.title, questions:r.questions};
+    studentAnswers = {};
+    $('testTitle').textContent = r.title;
+    $('studentQuestions').innerHTML = r.questions.map(function(q,i){
+      var h = '<div class="q"><p class="big"><b>'+(i+1)+'.</b> '+fmt(q.prompt)+' <span>('+(q.points||1)+' pt)</span></p>';
+      if (q.type==='mc') {
+        h += q.choices.map(function(c){
+          return '<button type="button" class="choice" data-q="'+q.id+'" onclick="pickChoice(this,\''+q.id+'\')" data-val="'+esc(c)+'">'+fmt(c)+'</button>';
+        }).join('');
+      } else {
+        h += '<label for="ans-'+q.id+'">Your answer</label>'
+           + '<input id="ans-'+q.id+'" autocomplete="off" autocapitalize="off" spellcheck="false" oninput="studentAnswers[\''+q.id+'\']=this.value;updatePreview(this.id)">'
+           + mathButtons('ans-'+q.id);
+      }
+      return h + '</div>';
+    }).join('');
+    r.questions.forEach(function(q){ if (q.type!=='mc') updatePreview('ans-'+q.id); });
+    $('joinCard').classList.add('hidden'); $('doneCard').classList.add('hidden');
+    $('testCard').classList.remove('hidden'); $('globalMsg').innerHTML='';
+  }).catch(errMsg);
+}
+function pickChoice(btn, qid){
+  studentAnswers[qid] = btn.getAttribute('data-val');
+  document.querySelectorAll('[data-q="'+qid+'"]').forEach(function(b){ b.classList.toggle('sel', b===btn); });
+}
+function submitAnswers(){
+  var missing = currentTest.questions.filter(function(q){
+    return studentAnswers[q.id]===undefined || String(studentAnswers[q.id]).trim()==='';
+  });
+  if (missing.length && !confirm('You have '+missing.length+' unanswered question(s). Submit anyway?')) return;
+  api({action:'submitTest', code:currentTest.code, name:$('stuName').value.trim(), email:$('stuEmail').value.trim(),
+       answers:currentTest.questions.map(function(q){ return {id:q.id, answer:studentAnswers[q.id]||''}; })})
+  .then(function(r){
+    if (!r.ok) { msg(r.error, true); return; }
+    $('testCard').classList.add('hidden');
+    var h = '<h2>Submitted. Thank you!</h2>';
+    if (r.score!==undefined) h += '<p class="big">Your score: <b>'+r.score+' / '+r.total+' ('+r.percent+'%)</b></p>';
+    else h += '<p>Your teacher will share scores later.</p>';
+    if (r.review) h += r.review.map(function(x,i){
+      return '<div class="q"><p><b>'+(i+1)+'.</b> '+fmt(x.prompt)+'</p><p>Your answer: '+fmt(x.yourAnswer||'(blank)')
+        + (x.correct ? ' ✅' : ' ❌') + (x.correctAnswer ? '<br>Correct answer: '+fmt(x.correctAnswer) : '') + '</p></div>';
+    }).join('');
+    $('doneCard').innerHTML = h; $('doneCard').classList.remove('hidden');
+  }).catch(errMsg);
+}
+var teacherPin = '', tests = [], currentTestId = null, editorQuestions = [], lastResults = [];
+function refreshPinCard(){
+  $('backendUrl').textContent = gasUrl || '(not connected)';
+  if (teacherPin) { $('pinCard').classList.add('hidden'); $('teacherMain').classList.remove('hidden'); return; }
+  api({action:'pinStatus'}).then(function(r){
+    $('pinSetup').classList.toggle('hidden', !!r.pinSet);
+    $('pinLogin').classList.toggle('hidden', !r.pinSet);
+  }).catch(errMsg);
+}
+function createPin(){
+  api({action:'setPin', newPin:$('newPin').value}).then(function(r){
+    if (!r.ok) { msg(r.error, true); return; }
+    teacherPin = $('newPin').value; msg('Teacher PIN set. Keep it secret from students.'); enterTeacher();
+  }).catch(errMsg);
+}
+function loginTeacher(){
+  api({action:'checkPin', pin:$('pinInput').value}).then(function(r){
+    if (!r.ok) { msg('Wrong PIN.', true); return; }
+    teacherPin = $('pinInput').value; enterTeacher();
+  }).catch(errMsg);
+}
+function enterTeacher(){
+  $('pinCard').classList.add('hidden'); $('teacherMain').classList.remove('hidden');
+  $('backendUrl').textContent = gasUrl;
+  loadTests();
+}
+function changeTeacherPin(){
+  api({action:'setPin', oldPin:teacherPin, newPin:$('changePin').value}).then(function(r){
+    if (!r.ok) { msg(r.error, true); return; }
+    teacherPin = $('changePin').value; $('changePin').value=''; msg('PIN changed.');
+  }).catch(errMsg);
+}
+function loadTests(){
+  api({action:'listTests', pin:teacherPin}).then(function(r){
+    if (!r.ok) { msg(r.error, true); return; }
+    tests = r.tests;
+    $('testList').innerHTML = tests.length ? tests.map(function(t){
+      return '<div class="q"><p class="big"><b>'+esc(t.title)+'</b> — code <b>'+esc(t.code)+'</b> — '
+        + t.questionCount+' questions, '+t.submissionCount+' submissions, '+(t.isOpen?'open':'closed')+'</p>'
+        + '<div class="row"><button class="primary" onclick="openTest(\''+t.id+'\')">Edit questions</button>'
+        + '<button onclick="showResults(\''+t.id+'\')">Results</button></div></div>';
+    }).join('') : '<p>No tests yet. Create your first one below.</p>';
+  }).catch(errMsg);
+}
+function createTest(){
+  api({action:'saveTest', pin:teacherPin, test:{title:$('newTitle').value.trim(),
+    showScore:$('newShowScore').checked, showAnswers:$('newShowAnswers').checked, isOpen:true}})
+  .then(function(r){
+    if (!r.ok) { msg(r.error, true); return; }
+    $('newTitle').value=''; msg('Test created. Class code: '+r.code);
+    loadTests(); setTimeout(function(){ openTest(r.id); }, 300);
+  }).catch(errMsg);
+}
+function openTest(id){
+  currentTestId = id;
+  var t = tests.filter(function(x){return x.id===id;})[0] || {};
+  $('editTitle').textContent = t.title || 'Test';
+  $('editCode').textContent = t.code || '';
+  $('editOpen').checked = t.isOpen !== false;
+  $('editShowScore').checked = !!t.showScore;
+  $('editShowAnswers').checked = !!t.showAnswers;
+  api({action:'getQuestions', pin:teacherPin, testId:id}).then(function(r){
+    if (!r.ok) { msg(r.error, true); return; }
+    editorQuestions = r.questions;
+    renderEditor();
+    $('editCard').classList.remove('hidden');
+    $('editCard').scrollIntoView();
+  }).catch(errMsg);
+}
+function saveTestSettings(){
+  var t = tests.filter(function(x){return x.id===currentTestId;})[0] || {};
+  api({action:'saveTest', pin:teacherPin, test:{id:currentTestId, title:t.title,
+    showScore:$('editShowScore').checked, showAnswers:$('editShowAnswers').checked, isOpen:$('editOpen').checked}})
+  .then(function(r){ if (!r.ok) msg(r.error,true); else { msg('Settings saved.'); loadTests(); } }).catch(errMsg);
+}
+function deleteCurrentTest(){
+  if (!confirm('Delete this test, its questions, and all submissions?')) return;
+  api({action:'deleteTest', pin:teacherPin, id:currentTestId}).then(function(r){
+    if (!r.ok) { msg(r.error, true); return; }
+    $('editCard').classList.add('hidden'); $('resultsCard').classList.add('hidden');
+    msg('Test deleted.'); loadTests();
+  }).catch(errMsg);
+}
+function addQuestion(type){
+  syncEditor();
+  editorQuestions.push({type:type, prompt:'', choices:type==='mc'?['','','','']:[], correct:'', alternatives:[], points:1});
+  renderEditor();
+}
+function removeQuestion(i){ syncEditor(); editorQuestions.splice(i,1); renderEditor(); }
+function moveQuestion(i,dir){
+  syncEditor(); var j=i+dir;
+  if (j<0||j>=editorQuestions.length) return;
+  var tmp=editorQuestions[i]; editorQuestions[i]=editorQuestions[j]; editorQuestions[j]=tmp;
+  renderEditor();
+}
+function renderEditor(){
+  $('questionEditor').innerHTML = editorQuestions.map(function(q,i){
+    var h = '<div class="q"><p class="big"><b>Question '+(i+1)+'</b> ('+(q.type==='mc'?'multiple choice':'typed answer')+')</p>'
+      + '<label>Question</label><input id="qp-'+i+'" value="'+esc(q.prompt)+'" oninput="updatePreview(this.id)">'
+      + mathButtons('qp-'+i);
+    if (q.type==='mc') {
+      h += q.choices.map(function(c,j){
+        return '<label>Choice '+(j+1)+'</label><input id="qc-'+i+'-'+j+'" value="'+esc(c)+'">';
+      }).join('')
+      + '<label>Correct choice (type it exactly as above)</label><input id="qa-'+i+'" value="'+esc(q.correct)+'" oninput="updatePreview(this.id)">'
+      + mathButtons('qa-'+i);
+    } else {
+      h += '<label>Correct answer</label><input id="qa-'+i+'" value="'+esc(q.correct)+'" oninput="updatePreview(this.id)">'
+        + mathButtons('qa-'+i)
+        + '<label>Also accept (optional, separate with ; )</label><input id="qalt-'+i+'" value="'+esc((q.alternatives||[]).join(' ; '))+'">';
+    }
+    h += '<label>Points</label><input id="qpts-'+i+'" type="number" min="1" value="'+(q.points||1)+'">'
+      + '<div class="row"><button class="small" onclick="moveQuestion('+i+',-1)">Move up</button>'
+      + '<button class="small" onclick="moveQuestion('+i+',1)">Move down</button>'
+      + '<button class="small danger" onclick="removeQuestion('+i+')">Remove</button></div></div>';
+    return h;
+  }).join('') || '<p>No questions yet. Add one below, or paste/import many at once.</p>';
+  editorQuestions.forEach(function(q,i){ updatePreview('qp-'+i); updatePreview('qa-'+i); });
+}
+function syncEditor(){
+  editorQuestions = editorQuestions.map(function(q,i){
+    if (!$('qp-'+i)) return q;
+    var out = {id:q.id, type:q.type, prompt:$('qp-'+i).value, correct:$('qa-'+i).value,
+      points:Number($('qpts-'+i).value)||1, choices:[], alternatives:[]};
+    if (q.type==='mc') out.choices = q.choices.map(function(_,j){ return $('qc-'+i+'-'+j).value; }).filter(function(c){return c.trim();});
+    else out.alternatives = $('qalt-'+i).value.split(';').map(function(s){return s.trim();}).filter(Boolean);
+    return out;
+  });
+}
+function saveQuestions(){
+  syncEditor();
+  var bad = editorQuestions.filter(function(q){ return !q.prompt.trim() || !String(q.correct).trim() || (q.type==='mc' && q.choices.length<2); });
+  if (bad.length) { msg(bad.length+' question(s) are missing a prompt, correct answer, or choices.', true); return; }
+  api({action:'saveQuestions', pin:teacherPin, testId:currentTestId, questions:editorQuestions})
+  .then(function(r){ if (!r.ok) msg(r.error,true); else { msg(r.count+' questions saved.'); loadTests(); } }).catch(errMsg);
+}
+var bulkParsed = [];
+function parseBulkLines(text){
+  return text.split(/\r?\n/).map(function(l){return l.trim();}).filter(Boolean).map(function(line){
+    var parts = line.split('|').map(function(s){return s.trim();});
+    var type = (parts[0]||'').toLowerCase()==='mc' ? 'mc' : 'typed';
+    var q = {type:type, prompt:parts[1]||'', correct:parts[2]||'', choices:[], alternatives:[], points:1};
+    var rest = (parts[3]||'').split(';').map(function(s){return s.trim();}).filter(Boolean);
+    if (type==='mc') q.choices = rest; else q.alternatives = rest;
+    return q;
+  }).filter(function(q){ return q.prompt; });
+}
+function previewBulk(){
+  bulkParsed = parseBulkLines($('bulkText').value);
+  renderBulkPreview();
+}
+function renderBulkPreview(){
+  if (!bulkParsed.length) { $('bulkPreview').innerHTML = '<p class="warn">No questions recognized. Check the format.</p>'; return; }
+  $('bulkPreview').innerHTML = '<h4>Preview — edit anything, then add</h4>' + bulkParsed.map(function(q,i){
+    return '<div class="q"><p><b>'+(i+1)+'.</b> ('+q.type+') '+fmt(q.prompt)+'</p>'
+      + '<label>Question</label><input id="bp-'+i+'" value="'+esc(q.prompt)+'">'
+      + '<label>Correct answer</label><input id="ba-'+i+'" value="'+esc(q.correct)+'">'
+      + (q.type==='mc'
+          ? '<label>Choices (separate with ; )</label><input id="bc-'+i+'" value="'+esc(q.choices.join(' ; '))+'">'
+          : '<label>Also accept (separate with ; )</label><input id="bc-'+i+'" value="'+esc(q.alternatives.join(' ; '))+'">')
+      + '</div>';
+  }).join('')
+  + '<button class="good" onclick="acceptBulk()">Add these '+bulkParsed.length+' questions</button>';
+}
+function acceptBulk(){
+  syncEditor();
+  bulkParsed.forEach(function(q,i){
+    var rest = $('bc-'+i).value.split(';').map(function(s){return s.trim();}).filter(Boolean);
+    editorQuestions.push({type:q.type, prompt:$('bp-'+i).value, correct:$('ba-'+i).value,
+      choices:q.type==='mc'?rest:[], alternatives:q.type==='mc'?[]:rest, points:1});
+  });
+  bulkParsed = []; $('bulkPreview').innerHTML=''; $('bulkText').value='';
+  renderEditor();
+  msg('Questions added to the editor. Press "Save all questions" to store them.');
+}
+function parseCsv(text){
+  var rows=[], row=[], cur='', inQ=false;
+  for (var i=0;i<text.length;i++){
+    var c=text[i];
+    if (inQ){ if (c==='"'){ if (text[i+1]==='"'){cur+='"';i++;} else inQ=false; } else cur+=c; }
+    else if (c==='"') inQ=true;
+    else if (c===','){ row.push(cur); cur=''; }
+    else if (c==='\n'||c==='\r'){ if (cur!==''||row.length){ row.push(cur); rows.push(row); row=[]; cur=''; } if (c==='\r'&&text[i+1]==='\n') i++; }
+    else cur+=c;
+  }
+  if (cur!==''||row.length){ row.push(cur); rows.push(row); }
+  return rows;
+}
+function importCsv(input){
+  var file = input.files[0]; if (!file) return;
+  file.text().then(function(text){
+    var rows = parseCsv(text).filter(function(r){ return r.join('').trim(); });
+    if (rows.length && /type/i.test(rows[0][0])) rows.shift();
+    bulkParsed = rows.map(function(r){
+      var type = (r[0]||'').trim().toLowerCase()==='mc' ? 'mc' : 'typed';
+      var rest = (r[3]||'').split(';').map(function(s){return s.trim();}).filter(Boolean);
+      return {type:type, prompt:(r[1]||'').trim(), correct:(r[2]||'').trim(),
+        choices:type==='mc'?rest:[], alternatives:type==='mc'?[]:rest, points:1};
+    }).filter(function(q){ return q.prompt; });
+    renderBulkPreview();
+  }).catch(errMsg);
+}
+function showResults(id){
+  currentTestId = id;
+  api({action:'getResults', pin:teacherPin, testId:id}).then(function(r){
+    if (!r.ok) { msg(r.error, true); return; }
+    lastResults = r.submissions;
+    $('resultsTable').innerHTML = lastResults.length
+      ? '<table><tr><th>Student</th><th>Email</th><th>Score</th><th>When</th><th>Actions</th></tr>'
+        + lastResults.map(function(s){
+            return '<tr><td>'+esc(s.name)+(s.duplicateEmail?' ⚠':'')+'</td><td>'+esc(s.email)+'</td>'
+              + '<td><b>'+s.score+' / '+s.total+' ('+s.percent+'%)</b>'+(s.overridden?' (overridden)':'')
+              + '<details><summary>Answers</summary>'+s.answers.map(function(a){
+                  return '<p>'+fmt(a.prompt)+'<br>Student: '+fmt(a.yourAnswer||'(blank)')+(a.correct?' ✅':' ❌')
+                    +'<br>Correct: '+fmt(a.correctAnswer)+'</p>';
+                }).join('')+'</details></td>'
+              + '<td>'+esc(String(s.at).slice(0,16).replace('T',' '))+'</td>'
+              + '<td><button class="small" onclick="overrideScore(\''+s.id+'\','+s.total+')">Override score</button> '
+              + '<button class="small danger" onclick="deleteSubmission(\''+s.id+'\')">Delete</button></td></tr>';
+          }).join('') + '</table>'
+      : '<p>No submissions yet.</p>';
+    $('resultsCard').classList.remove('hidden');
+    $('resultsCard').scrollIntoView();
+  }).catch(errMsg);
+}
+function overrideScore(id,total){
+  var v = prompt('New score (0 to '+total+'):');
+  if (v===null) return;
+  api({action:'overrideScore', pin:teacherPin, submissionId:id, score:Number(v)}).then(function(r){
+    if (!r.ok) msg(r.error,true); else { msg('Score overridden.'); showResults(currentTestId); }
+  }).catch(errMsg);
+}
+function deleteSubmission(id){
+  if (!confirm('Delete this submission?')) return;
+  api({action:'deleteSubmission', pin:teacherPin, submissionId:id}).then(function(r){
+    if (!r.ok) msg(r.error,true); else { msg('Submission deleted.'); showResults(currentTestId); loadTests(); }
+  }).catch(errMsg);
+}
+function downloadCsv(){
+  var t = tests.filter(function(x){return x.id===currentTestId;})[0] || {};
+  var lines = [['Test','Student','Email','Score','Total','Percent','Submitted','Identity']];
+  lastResults.forEach(function(s){
+    lines.push([t.title||'', s.name, s.email, s.score, s.total, s.percent, s.at, 'unverified']);
+  });
+  var csv = lines.map(function(r){ return r.map(function(c){ return '"'+String(c).replace(/"/g,'""')+'"'; }).join(','); }).join('\n');
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download = 'math-test-scores.csv'; a.click();
+  URL.revokeObjectURL(a.href);
+}
+if (!gasUrl) msg('Not connected yet. Open this page using the ?gas= link from the setup guide.', true);
+</script>
+</body>
+</html>

@@ -53,11 +53,21 @@
     <h2>Take a test</h2>
     <label for="joinCode">Class code (from your teacher)</label>
     <input id="joinCode" autocomplete="off" style="text-transform:uppercase" placeholder="Example: K7P2QX">
-    <label for="stuName">Your name</label>
-    <input id="stuName" autocomplete="name">
-    <label for="stuEmail">School email</label>
-    <input id="stuEmail" type="email" autocomplete="email">
-    <button class="primary big" onclick="joinTest()">Start test</button>
+    <label for="stuEmail">Your school email</label>
+    <input id="stuEmail" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="Example: jsmith@school.org">
+    <p>Use the exact school email your teacher has for you.</p>
+    <button class="primary big" onclick="checkStudent()">Continue</button>
+  </div>
+  <div class="card hidden" id="confirmCard">
+    <h2>Is this you?</h2>
+    <p class="big" id="confirmWho"></p>
+    <p id="confirmTest"></p>
+    <div id="confirmNameWrap" class="hidden">
+      <label for="stuName">Your name</label>
+      <input id="stuName" autocomplete="name">
+    </div>
+    <button class="good big" onclick="confirmStudent()">Yes — start the test</button>
+    <p><button class="big" onclick="backToJoin()">No — go back and fix it</button></p>
   </div>
   <div class="card hidden" id="testCard">
     <h2 id="testTitle"></h2>
@@ -82,6 +92,42 @@
     </div>
   </div>
   <div id="teacherMain" class="hidden">
+    <div class="card" id="rosterCard">
+      <h2>Student roster</h2>
+      <p>With roster sign-in, students enter only the class code and their school email.
+      The app checks the email against this list, shows an “Is this you?” screen with the
+      roster name, and allows <b>one submission per student per test</b>. Delete a submission
+      in Results to allow a retake.</p>
+      <label for="rosterMode">Roster sign-in</label>
+      <select id="rosterMode" onchange="setRosterMode()">
+        <option value="auto">Automatic — ON when the roster has students, OFF while empty</option>
+        <option value="on">Always ON — email must be on the roster</option>
+        <option value="off">OFF — students type name and email (demo/open tests)</option>
+      </select>
+      <p class="big" id="rosterStatus"></p>
+      <div id="rosterTable"></div>
+      <h3>Add one student</h3>
+      <label for="rosterName">Student name</label>
+      <input id="rosterName" autocomplete="off">
+      <label for="rosterEmail">School email</label>
+      <input id="rosterEmail" type="email" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <label for="rosterClass">Class / period (optional)</label>
+      <input id="rosterClass" autocomplete="off" placeholder="Example: Period 2">
+      <button class="primary" onclick="addRosterOne()">Add student</button>
+      <details>
+        <summary>Add many students at once (paste or CSV)</summary>
+        <p>One student per line: <b>name, email</b> (class/period optional as a third part).
+        Tip: in Google Classroom, open the class → <b>People</b> tab to see student names and
+        emails, or paste from a spreadsheet — tabs work too. A header row is fine.</p>
+        <p><code>Jane Smith, jsmith@school.org, Period 2</code></p>
+        <label for="rosterBulk">Paste students here</label>
+        <textarea id="rosterBulk" rows="7" placeholder="Jane Smith, jsmith@school.org&#10;John Doe, jdoe@school.org"></textarea>
+        <div class="row"><button onclick="previewRosterBulk()">Preview pasted students</button></div>
+        <label for="rosterCsv">…or import a CSV file (name, email, class)</label>
+        <input type="file" id="rosterCsv" accept=".csv,text/csv" onchange="importRosterCsv(this)">
+        <div id="rosterPreview"></div>
+      </details>
+    </div>
     <div class="card">
       <h2>Your tests</h2>
       <div id="testList"></div>
@@ -126,7 +172,8 @@
     </div>
     <div class="card hidden" id="resultsCard">
       <h2>Results</h2>
-      <p>Student identity is <b>unverified</b> (name/email typed by the student). Rows marked ⚠ share an email with another submission.</p>
+      <p id="resultsNote">Names and emails below come from the roster when roster sign-in is on.
+      <b>Delete / allow retake</b> removes a submission so that student can take the test again.</p>
       <div id="resultsTable"></div>
       <p><button class="primary" onclick="downloadCsv()">Download scores CSV</button></p>
     </div>
@@ -203,15 +250,44 @@ function insertMath(id, ch){
 function updatePreview(id){
   var p = $('prev-'+id); if (p) p.innerHTML = fmt($(id).value) || '<span style="color:#678">Preview appears here</span>';
 }
-var currentTest = null, studentAnswers = {};
-function joinTest(){
+var currentTest = null, studentAnswers = {}, pendingStudent = null;
+function checkStudent(){
   var code = $('joinCode').value.trim().toUpperCase();
-  if (!code || !$('stuName').value.trim() || $('stuEmail').value.indexOf('@')<0) {
-    msg('Enter the class code, your name, and your school email.', true); return;
+  var email = $('stuEmail').value.trim();
+  if (!code || email.indexOf('@')<0) {
+    msg('Enter the class code and your school email.', true); return;
   }
-  api({action:'getTestForStudent', code:code}).then(function(r){
+  api({action:'checkStudent', code:code, email:email}).then(function(r){
     if (!r.ok) { msg(r.error, true); return; }
-    currentTest = {code:code, title:r.title, questions:r.questions};
+    pendingStudent = {code:code, email:r.student.email, name:r.student.name || '',
+      rosterChecked:!!r.student.rosterChecked, title:r.title};
+    $('confirmWho').innerHTML = pendingStudent.rosterChecked
+      ? '<b>'+esc(pendingStudent.name)+'</b><br>'+esc(pendingStudent.email)
+      : esc(pendingStudent.email);
+    $('confirmTest').textContent = 'Test: ' + r.title +
+      (pendingStudent.rosterChecked ? '' : ' — type your name below, then check it is spelled right.');
+    $('confirmNameWrap').classList.toggle('hidden', pendingStudent.rosterChecked);
+    if (!pendingStudent.rosterChecked) $('stuName').value = '';
+    $('joinCard').classList.add('hidden'); $('doneCard').classList.add('hidden');
+    $('confirmCard').classList.remove('hidden'); $('globalMsg').innerHTML='';
+  }).catch(errMsg);
+}
+function backToJoin(){
+  pendingStudent = null;
+  $('confirmCard').classList.add('hidden');
+  $('joinCard').classList.remove('hidden');
+}
+function confirmStudent(){
+  if (!pendingStudent) { backToJoin(); return; }
+  var name = pendingStudent.rosterChecked ? pendingStudent.name : $('stuName').value.trim();
+  if (!name) { msg('Please type your name.', true); return; }
+  pendingStudent.name = name;
+  api({action:'getTestForStudent', code:pendingStudent.code, email:pendingStudent.email, name:name})
+  .then(function(r){
+    if (!r.ok) { msg(r.error, true); backToJoin(); return; }
+    if (r.student) { pendingStudent.name = r.student.name; pendingStudent.email = r.student.email;
+      pendingStudent.rosterChecked = !!r.student.rosterChecked; }
+    currentTest = {code:pendingStudent.code, title:r.title, questions:r.questions};
     studentAnswers = {};
     $('testTitle').textContent = r.title;
     $('studentQuestions').innerHTML = r.questions.map(function(q,i){
@@ -228,7 +304,8 @@ function joinTest(){
       return h + '</div>';
     }).join('');
     r.questions.forEach(function(q){ if (q.type!=='mc') updatePreview('ans-'+q.id); });
-    $('joinCard').classList.add('hidden'); $('doneCard').classList.add('hidden');
+    $('joinCard').classList.add('hidden'); $('confirmCard').classList.add('hidden');
+    $('doneCard').classList.add('hidden');
     $('testCard').classList.remove('hidden'); $('globalMsg').innerHTML='';
   }).catch(errMsg);
 }
@@ -241,7 +318,7 @@ function submitAnswers(){
     return studentAnswers[q.id]===undefined || String(studentAnswers[q.id]).trim()==='';
   });
   if (missing.length && !confirm('You have '+missing.length+' unanswered question(s). Submit anyway?')) return;
-  api({action:'submitTest', code:currentTest.code, name:$('stuName').value.trim(), email:$('stuEmail').value.trim(),
+  api({action:'submitTest', code:currentTest.code, name:pendingStudent.name, email:pendingStudent.email,
        answers:currentTest.questions.map(function(q){ return {id:q.id, answer:studentAnswers[q.id]||''}; })})
   .then(function(r){
     if (!r.ok) { msg(r.error, true); return; }
@@ -280,7 +357,101 @@ function loginTeacher(){
 function enterTeacher(){
   $('pinCard').classList.add('hidden'); $('teacherMain').classList.remove('hidden');
   $('backendUrl').textContent = gasUrl;
-  loadTests();
+  loadTests(); loadRoster();
+}
+var rosterStudents = [];
+function renderRoster(r){
+  rosterStudents = r.students || [];
+  $('rosterMode').value = r.requireRosterSetting || 'auto';
+  $('rosterStatus').innerHTML = 'Roster sign-in is currently <b>' + (r.requireRoster ? 'ON' : 'OFF') + '</b> — '
+    + rosterStudents.length + ' student(s) on the roster.'
+    + (r.requireRoster && !rosterStudents.length
+        ? ' <span class="warn">Warning: it is ON but the roster is empty, so no student can start. Add students or switch it OFF.</span>' : '');
+  $('rosterTable').innerHTML = rosterStudents.length
+    ? '<table><tr><th>Name</th><th>Email</th><th>Class</th><th></th></tr>'
+      + rosterStudents.map(function(st){
+          return '<tr><td>'+esc(st.name)+'</td><td>'+esc(st.email)+'</td><td>'+esc(st.classPeriod||'')+'</td>'
+            + '<td><button class="small danger" onclick="deleteRosterOne(\''+esc(st.email)+'\')">Remove</button></td></tr>';
+        }).join('') + '</table>'
+    : '<p>No students on the roster yet. Add them below — roster sign-in turns on automatically.</p>';
+}
+function loadRoster(){
+  api({action:'listRoster', pin:teacherPin}).then(function(r){
+    if (!r.ok) { msg(r.error, true); return; }
+    renderRoster(r);
+  }).catch(errMsg);
+}
+function setRosterMode(){
+  api({action:'setRequireRoster', pin:teacherPin, value:$('rosterMode').value}).then(function(r){
+    if (!r.ok) { msg(r.error, true); return; }
+    renderRoster(r);
+    msg('Roster sign-in is now ' + (r.requireRoster ? 'ON' : 'OFF') + '.');
+  }).catch(errMsg);
+}
+function addRosterOne(){
+  var st = {name:$('rosterName').value.trim(), email:$('rosterEmail').value.trim(),
+    classPeriod:$('rosterClass').value.trim()};
+  if (!st.name || st.email.indexOf('@')<0) { msg('Enter the student name and school email.', true); return; }
+  api({action:'addRosterStudent', pin:teacherPin, student:st}).then(function(r){
+    if (!r.ok) { msg(r.error, true); return; }
+    $('rosterName').value=''; $('rosterEmail').value=''; $('rosterClass').value='';
+    renderRoster(r); msg('Student saved to the roster.');
+  }).catch(errMsg);
+}
+function deleteRosterOne(email){
+  if (!confirm('Remove ' + email + ' from the roster?')) return;
+  api({action:'deleteRosterStudent', pin:teacherPin, email:email}).then(function(r){
+    if (!r.ok) { msg(r.error, true); return; }
+    renderRoster(r); msg('Removed from the roster.');
+  }).catch(errMsg);
+}
+var rosterBulkParsed = [];
+function parseRosterRows(rows){
+  return rows.map(function(r){
+    var cells = r.map(function(c){ return String(c||'').trim(); }).filter(Boolean);
+    if (!cells.length) return null;
+    var emailAt = -1;
+    cells.forEach(function(c,i){ if (c.indexOf('@')>0) emailAt = i; });
+    if (emailAt < 0) return null; // header rows and junk lines land here
+    var rest = cells.filter(function(_,i){ return i!==emailAt; });
+    return {name:rest[0]||'', email:cells[emailAt], classPeriod:rest[1]||''};
+  }).filter(function(st){ return st && st.name && st.email.indexOf('@')>0; });
+}
+function previewRosterBulk(){
+  var text = $('rosterBulk').value;
+  var rows = text.split(/\r?\n/).map(function(line){
+    return line.indexOf('\t')>=0 ? line.split('\t') : (parseCsv(line)[0] || []);
+  });
+  rosterBulkParsed = parseRosterRows(rows);
+  renderRosterPreview();
+}
+function importRosterCsv(input){
+  var file = input.files[0]; if (!file) return;
+  file.text().then(function(text){
+    rosterBulkParsed = parseRosterRows(parseCsv(text));
+    renderRosterPreview();
+  }).catch(errMsg);
+}
+function renderRosterPreview(){
+  if (!rosterBulkParsed.length) {
+    $('rosterPreview').innerHTML = '<p class="warn">No students recognized. Each line needs a name and an email.</p>';
+    return;
+  }
+  $('rosterPreview').innerHTML = '<h4>Preview — check these, then add</h4>'
+    + '<table><tr><th>Name</th><th>Email</th><th>Class</th></tr>'
+    + rosterBulkParsed.map(function(st){
+        return '<tr><td>'+esc(st.name)+'</td><td>'+esc(st.email)+'</td><td>'+esc(st.classPeriod)+'</td></tr>';
+      }).join('') + '</table>'
+    + '<p><button class="good" onclick="acceptRosterBulk()">Add these '+rosterBulkParsed.length+' students</button></p>';
+}
+function acceptRosterBulk(){
+  api({action:'bulkAddRoster', pin:teacherPin, students:rosterBulkParsed}).then(function(r){
+    if (!r.ok) { msg(r.error, true); return; }
+    rosterBulkParsed = []; $('rosterPreview').innerHTML=''; $('rosterBulk').value='';
+    renderRoster(r);
+    msg('Roster updated: ' + r.added + ' added, ' + r.updated + ' updated'
+      + (r.skipped ? ', ' + r.skipped + ' skipped' : '') + '.');
+  }).catch(errMsg);
 }
 function changeTeacherPin(){
   api({action:'setPin', oldPin:teacherPin, newPin:$('changePin').value}).then(function(r){
@@ -463,6 +634,7 @@ function showResults(id){
   api({action:'getResults', pin:teacherPin, testId:id}).then(function(r){
     if (!r.ok) { msg(r.error, true); return; }
     lastResults = r.submissions;
+    if (r.identityNote) $('resultsNote').textContent = r.identityNote;
     $('resultsTable').innerHTML = lastResults.length
       ? '<table><tr><th>Student</th><th>Email</th><th>Score</th><th>When</th><th>Actions</th></tr>'
         + lastResults.map(function(s){
@@ -474,7 +646,7 @@ function showResults(id){
                 }).join('')+'</details></td>'
               + '<td>'+esc(String(s.at).slice(0,16).replace('T',' '))+'</td>'
               + '<td><button class="small" onclick="overrideScore(\''+s.id+'\','+s.total+')">Override score</button> '
-              + '<button class="small danger" onclick="deleteSubmission(\''+s.id+'\')">Delete</button></td></tr>';
+              + '<button class="small danger" onclick="deleteSubmission(\''+s.id+'\')">Delete / allow retake</button></td></tr>';
           }).join('') + '</table>'
       : '<p>No submissions yet.</p>';
     $('resultsCard').classList.remove('hidden');
@@ -489,16 +661,16 @@ function overrideScore(id,total){
   }).catch(errMsg);
 }
 function deleteSubmission(id){
-  if (!confirm('Delete this submission?')) return;
+  if (!confirm('Delete this submission? The student will be able to take the test again.')) return;
   api({action:'deleteSubmission', pin:teacherPin, submissionId:id}).then(function(r){
-    if (!r.ok) msg(r.error,true); else { msg('Submission deleted.'); showResults(currentTestId); loadTests(); }
+    if (!r.ok) msg(r.error,true); else { msg('Submission deleted — that student can retake the test.'); showResults(currentTestId); loadTests(); }
   }).catch(errMsg);
 }
 function downloadCsv(){
   var t = tests.filter(function(x){return x.id===currentTestId;})[0] || {};
   var lines = [['Test','Student','Email','Score','Total','Percent','Submitted','Identity']];
   lastResults.forEach(function(s){
-    lines.push([t.title||'', s.name, s.email, s.score, s.total, s.percent, s.at, 'unverified']);
+    lines.push([t.title||'', s.name, s.email, s.score, s.total, s.percent, s.at, s.identity || 'typed-unverified']);
   });
   var csv = lines.map(function(r){ return r.map(function(c){ return '"'+String(c).replace(/"/g,'""')+'"'; }).join(','); }).join('\n');
   var a = document.createElement('a');
@@ -507,6 +679,8 @@ function downloadCsv(){
   URL.revokeObjectURL(a.href);
 }
 if (!gasUrl) msg('Not connected yet. Open this page using the ?gas= link from the setup guide.', true);
+// Version: roster sign-in, Dec 19 2026. If the teacher view has no Student
+// roster card, the old index.html is still on GitHub — re-upload this file.
 </script>
 </body>
 </html>

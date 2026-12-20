@@ -217,6 +217,27 @@ function switchBackend(){
     msg('Backend switched. Reloading…'); setTimeout(function(){ location.reload(); }, 800);
   }).catch(errMsg);
 }
+
+// Defensive coercion for list fields (choices, alternatives): the backend
+// stores them pipe-delimited and older versions returned Alternatives as a
+// raw string, which crashed Edit Questions ("join is not a function").
+// Accept array / JSON string / pipe- or semicolon-delimited / empty / null.
+function toArray(v){
+  if (v == null) return [];
+  if (Array.isArray(v)) return v.map(function(x){return String(x==null?'':x).trim();}).filter(Boolean);
+  var str = String(v).trim();
+  if (!str) return [];
+  if (str.charAt(0) === '[') {
+    try { var parsed = JSON.parse(str); if (Array.isArray(parsed)) return toArray(parsed); } catch(e){}
+  }
+  return str.split(str.indexOf('|')>=0 ? '|' : ';').map(function(x){return x.trim();}).filter(Boolean);
+}
+function normalizeQuestion(q){
+  q = q || {};
+  return {id:q.id, type:q.type==='mc'?'mc':'typed', prompt:q.prompt||'',
+    choices:toArray(q.choices), correct:q.correct==null?'':q.correct,
+    alternatives:toArray(q.alternatives), points:Number(q.points)||1};
+}
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
 function msg(text, isErr){ $('globalMsg').innerHTML = '<div class="msg '+(isErr?'err':'ok')+'">'+esc(text)+'</div>'; window.scrollTo(0,0); }
@@ -287,13 +308,14 @@ function confirmStudent(){
     if (!r.ok) { msg(r.error, true); backToJoin(); return; }
     if (r.student) { pendingStudent.name = r.student.name; pendingStudent.email = r.student.email;
       pendingStudent.rosterChecked = !!r.student.rosterChecked; }
+    r.questions = (r.questions||[]).map(normalizeQuestion);
     currentTest = {code:pendingStudent.code, title:r.title, questions:r.questions};
     studentAnswers = {};
     $('testTitle').textContent = r.title;
     $('studentQuestions').innerHTML = r.questions.map(function(q,i){
       var h = '<div class="q"><p class="big"><b>'+(i+1)+'.</b> '+fmt(q.prompt)+' <span>('+(q.points||1)+' pt)</span></p>';
       if (q.type==='mc') {
-        h += q.choices.map(function(c){
+        h += toArray(q.choices).map(function(c){
           return '<button type="button" class="choice" data-q="'+q.id+'" onclick="pickChoice(this,\''+q.id+'\')" data-val="'+esc(c)+'">'+fmt(c)+'</button>';
         }).join('');
       } else {
@@ -361,7 +383,7 @@ function enterTeacher(){
 }
 var rosterStudents = [];
 function renderRoster(r){
-  rosterStudents = r.students || [];
+  rosterStudents = Array.isArray(r.students) ? r.students : [];
   $('rosterMode').value = r.requireRosterSetting || 'auto';
   $('rosterStatus').innerHTML = 'Roster sign-in is currently <b>' + (r.requireRoster ? 'ON' : 'OFF') + '</b> — '
     + rosterStudents.length + ' student(s) on the roster.'
@@ -462,7 +484,7 @@ function changeTeacherPin(){
 function loadTests(){
   api({action:'listTests', pin:teacherPin}).then(function(r){
     if (!r.ok) { msg(r.error, true); return; }
-    tests = r.tests;
+    tests = Array.isArray(r.tests) ? r.tests : [];
     $('testList').innerHTML = tests.length ? tests.map(function(t){
       return '<div class="q"><p class="big"><b>'+esc(t.title)+'</b> — code <b>'+esc(t.code)+'</b> — '
         + t.questionCount+' questions, '+t.submissionCount+' submissions, '+(t.isOpen?'open':'closed')+'</p>'
@@ -490,7 +512,7 @@ function openTest(id){
   $('editShowAnswers').checked = !!t.showAnswers;
   api({action:'getQuestions', pin:teacherPin, testId:id}).then(function(r){
     if (!r.ok) { msg(r.error, true); return; }
-    editorQuestions = r.questions;
+    editorQuestions = (r.questions||[]).map(normalizeQuestion);
     renderEditor();
     $('editCard').classList.remove('hidden');
     $('editCard').scrollIntoView();
@@ -528,7 +550,7 @@ function renderEditor(){
       + '<label>Question</label><input id="qp-'+i+'" value="'+esc(q.prompt)+'" oninput="updatePreview(this.id)">'
       + mathButtons('qp-'+i);
     if (q.type==='mc') {
-      h += q.choices.map(function(c,j){
+      h += toArray(q.choices).map(function(c,j){
         return '<label>Choice '+(j+1)+'</label><input id="qc-'+i+'-'+j+'" value="'+esc(c)+'">';
       }).join('')
       + '<label>Correct choice (type it exactly as above)</label><input id="qa-'+i+'" value="'+esc(q.correct)+'" oninput="updatePreview(this.id)">'
@@ -536,7 +558,7 @@ function renderEditor(){
     } else {
       h += '<label>Correct answer</label><input id="qa-'+i+'" value="'+esc(q.correct)+'" oninput="updatePreview(this.id)">'
         + mathButtons('qa-'+i)
-        + '<label>Also accept (optional, separate with ; )</label><input id="qalt-'+i+'" value="'+esc((q.alternatives||[]).join(' ; '))+'">';
+        + '<label>Also accept (optional, separate with ; )</label><input id="qalt-'+i+'" value="'+esc(toArray(q.alternatives).join(' ; '))+'">';
     }
     h += '<label>Points</label><input id="qpts-'+i+'" type="number" min="1" value="'+(q.points||1)+'">'
       + '<div class="row"><button class="small" onclick="moveQuestion('+i+',-1)">Move up</button>'
@@ -551,7 +573,7 @@ function syncEditor(){
     if (!$('qp-'+i)) return q;
     var out = {id:q.id, type:q.type, prompt:$('qp-'+i).value, correct:$('qa-'+i).value,
       points:Number($('qpts-'+i).value)||1, choices:[], alternatives:[]};
-    if (q.type==='mc') out.choices = q.choices.map(function(_,j){ return $('qc-'+i+'-'+j).value; }).filter(function(c){return c.trim();});
+    if (q.type==='mc') out.choices = toArray(q.choices).map(function(_,j){ return $('qc-'+i+'-'+j).value; }).filter(function(c){return c.trim();});
     else out.alternatives = $('qalt-'+i).value.split(';').map(function(s){return s.trim();}).filter(Boolean);
     return out;
   });
@@ -585,8 +607,8 @@ function renderBulkPreview(){
       + '<label>Question</label><input id="bp-'+i+'" value="'+esc(q.prompt)+'">'
       + '<label>Correct answer</label><input id="ba-'+i+'" value="'+esc(q.correct)+'">'
       + (q.type==='mc'
-          ? '<label>Choices (separate with ; )</label><input id="bc-'+i+'" value="'+esc(q.choices.join(' ; '))+'">'
-          : '<label>Also accept (separate with ; )</label><input id="bc-'+i+'" value="'+esc(q.alternatives.join(' ; '))+'">')
+          ? '<label>Choices (separate with ; )</label><input id="bc-'+i+'" value="'+esc(toArray(q.choices).join(' ; '))+'">'
+          : '<label>Also accept (separate with ; )</label><input id="bc-'+i+'" value="'+esc(toArray(q.alternatives).join(' ; '))+'">')
       + '</div>';
   }).join('')
   + '<button class="good" onclick="acceptBulk()">Add these '+bulkParsed.length+' questions</button>';
@@ -633,14 +655,14 @@ function showResults(id){
   currentTestId = id;
   api({action:'getResults', pin:teacherPin, testId:id}).then(function(r){
     if (!r.ok) { msg(r.error, true); return; }
-    lastResults = r.submissions;
+    lastResults = Array.isArray(r.submissions) ? r.submissions : [];
     if (r.identityNote) $('resultsNote').textContent = r.identityNote;
     $('resultsTable').innerHTML = lastResults.length
       ? '<table><tr><th>Student</th><th>Email</th><th>Score</th><th>When</th><th>Actions</th></tr>'
         + lastResults.map(function(s){
             return '<tr><td>'+esc(s.name)+(s.duplicateEmail?' ⚠':'')+'</td><td>'+esc(s.email)+'</td>'
               + '<td><b>'+s.score+' / '+s.total+' ('+s.percent+'%)</b>'+(s.overridden?' (overridden)':'')
-              + '<details><summary>Answers</summary>'+s.answers.map(function(a){
+              + '<details><summary>Answers</summary>'+(Array.isArray(s.answers)?s.answers:[]).map(function(a){
                   return '<p>'+fmt(a.prompt)+'<br>Student: '+fmt(a.yourAnswer||'(blank)')+(a.correct?' ✅':' ❌')
                     +'<br>Correct: '+fmt(a.correctAnswer)+'</p>';
                 }).join('')+'</details></td>'
@@ -679,7 +701,7 @@ function downloadCsv(){
   URL.revokeObjectURL(a.href);
 }
 if (!gasUrl) msg('Not connected yet. Open this page using the ?gas= link from the setup guide.', true);
-// Version: roster sign-in, Dec 19 2026. If the teacher view has no Student
+// Version: roster sign-in Dec 19, 2026 + alternatives-array fix Dec 20, 2026. If the teacher view has no Student
 // roster card, the old index.html is still on GitHub — re-upload this file.
 </script>
 </body>
